@@ -1,0 +1,237 @@
+import pygame
+import sys
+
+# -----------------------------
+# INIT
+# -----------------------------
+pygame.init()
+pygame.mixer.init()
+
+WIDTH, HEIGHT = 800, 600
+screen = pygame.display.set_mode((WIDTH, HEIGHT))
+pygame.display.set_caption("Sprite Movement Demo")
+
+clock = pygame.time.Clock()
+font = pygame.font.SysFont(None, 32)
+
+# -----------------------------
+# MAP SYSTEM
+# -----------------------------
+current_map = "templo"
+def play_music(map_name):
+    pygame.mixer.music.stop()
+    pygame.mixer.music.load(map_name + ".mp3")
+    pygame.mixer.music.play(-1)  # -1 = loop forever
+
+def load_map(name):
+    global background, collision_map, current_map
+    
+    current_map = name
+    
+    background = pygame.image.load(name + ".png").convert()
+    collision_map = pygame.image.load(name + "colisiones.png").convert()
+
+    background = pygame.transform.scale(background, (WIDTH, HEIGHT))
+    collision_map = pygame.transform.scale(collision_map, (WIDTH, HEIGHT))
+
+    play_music(name)
+
+# Load first map
+load_map("templo")
+
+def check_collision(x, y):
+    if x < 0 or y < 0 or x >= WIDTH or y >= HEIGHT:
+        return "wall"
+
+    color = collision_map.get_at((int(x), int(y)))
+
+    # Black = wall
+    if color.r < 10 and color.g < 10 and color.b < 10:
+        return "wall"
+
+    # Red = transition
+    if color.r > 200 and color.g < 50 and color.b < 50:
+        return "transition"
+
+    # White = walkable
+    return "walk"
+
+# -----------------------------
+# LOAD PLAYER SPRITES
+# -----------------------------
+caminar_sheet = pygame.image.load("personaje/caminar.png").convert_alpha()
+
+FRAME_WIDTH = 32
+FRAME_HEIGHT = 32
+NUM_FRAMES = 8
+SCALE = 1.5
+
+walk_frames = []
+for i in range(NUM_FRAMES):
+    frame = caminar_sheet.subsurface(
+        pygame.Rect(i * FRAME_WIDTH, 0, FRAME_WIDTH, FRAME_HEIGHT)
+    )
+    frame = pygame.transform.scale(
+        frame, (FRAME_WIDTH * SCALE, FRAME_HEIGHT * SCALE)
+    )
+    walk_frames.append(frame)
+
+# -----------------------------
+# LOAD BOOK OBJECT
+# -----------------------------
+book_image = pygame.image.load("libroprueba.png").convert_alpha()
+
+SCALE_BOOK = 1.5  # change this freely
+
+w, h = book_image.get_size()
+book_image = pygame.transform.scale(
+    book_image, (int(w * SCALE_BOOK), int(h * SCALE_BOOK))
+)
+
+# place book in a WHITE area
+book_x = 600
+book_y = 200
+book_rect = pygame.Rect(book_x, book_y, book_image.get_width(), book_image.get_height())
+
+# -----------------------------
+# PLAYER VARIABLES
+# -----------------------------
+player_x = 260
+player_y = 530
+
+PLAYER_W = FRAME_WIDTH * SCALE
+PLAYER_H = FRAME_HEIGHT * SCALE
+player_rect = pygame.Rect(player_x, player_y, PLAYER_W, PLAYER_H)
+
+speed = 2
+frame_index = 0
+animation_speed = 0.15
+facing_right = True
+moving = False
+
+# -----------------------------
+# DIALOGUE STATE
+# -----------------------------
+show_message = False
+message_timer = 0
+MESSAGE_DURATION = 120  # frames (~2 seconds)
+
+# -----------------------------
+# MAIN LOOP
+# -----------------------------
+running = True
+while running:
+    clock.tick(60)
+
+    # EVENTS
+    for event in pygame.event.get():
+        if event.type == pygame.QUIT:
+            running = False
+
+        if event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_c:
+                if current_map == "cueva" and player_rect.colliderect(book_rect):
+                    show_message = True
+                    message_timer = MESSAGE_DURATION
+
+    keys = pygame.key.get_pressed()
+    dx = 0
+    dy = 0
+    moving = False
+
+    # INPUT
+    if keys[pygame.K_w]:
+        dy = -speed
+        moving = True
+    if keys[pygame.K_s]:
+        dy = speed
+        moving = True
+    if keys[pygame.K_a]:
+        dx = -speed
+        facing_right = False
+        moving = True
+    if keys[pygame.K_d]:
+        dx = speed
+        facing_right = True
+        moving = True
+
+    # -----------------------------
+    # COLLISION
+    # -----------------------------
+
+    # X movement
+    new_x = player_x + dx
+    result = check_collision(new_x + PLAYER_W // 2, player_y + PLAYER_H // 2)
+
+    if result == "walk":
+        player_x = new_x
+
+    elif result == "transition":
+        if current_map == "templo":
+            load_map("cueva")
+            player_x = 50
+            player_y = 300
+        elif current_map == "cueva":
+            load_map("templo")
+            player_x = 700
+            player_y = 300
+
+    # Y movement
+    new_y = player_y + dy
+    result = check_collision(player_x + PLAYER_W // 2, new_y + PLAYER_H // 2)
+
+    if result == "walk":
+        player_y = new_y
+
+    elif result == "transition":
+        if current_map == "templo":
+            load_map("cueva")
+            player_x = 50
+            player_y = 300
+        elif current_map == "cueva":
+            load_map("templo")
+            player_x = 700
+            player_y = 300
+
+    player_rect.topleft = (player_x, player_y)
+
+    # -----------------------------
+    # ANIMATION
+    # -----------------------------
+    if moving:
+        frame_index += animation_speed
+        if frame_index >= len(walk_frames):
+            frame_index = 0
+    else:
+        frame_index = 0
+
+    current_frame = walk_frames[int(frame_index)]
+    if not facing_right:
+        current_frame = pygame.transform.flip(current_frame, True, False)
+
+    # -----------------------------
+    # DRAW
+    # -----------------------------
+    screen.blit(background, (0, 0))
+    if current_map == "cueva":
+        screen.blit(book_image, (book_x, book_y))
+    screen.blit(current_frame, (player_x, player_y))
+
+    if current_map == "cueva" and player_rect.colliderect(book_rect):
+        hint = font.render("Pulsa C", True, (255, 255, 255))
+        screen.blit(hint, (book_x - 20, book_y - 30))
+
+    if show_message:
+        text = font.render("¡Has encontrado un libro!", True, (255, 255, 0))
+        screen.blit(text, (WIDTH // 2 - text.get_width() // 2, 40))
+        message_timer -= 1
+        if message_timer <= 0:
+            show_message = False
+
+    pygame.display.flip()
+
+# -----------------------------
+# QUIT
+# -----------------------------
+pygame.quit()
+sys.exit()
